@@ -41,6 +41,7 @@ mark_synced
 if found=$(scan_secrets); then
   echo
   echo "⚠ 공개 저장소에 올리면 안 될 수 있는 줄입니다. 커밋 전에 확인하세요:"
+  # shellcheck disable=SC2001 # 여러 줄의 줄머리마다 들여쓰기를 넣으므로 ${변수//} 보다 sed 가 맞습니다
   echo "$found" | sed 's/^/  /'
 fi
 
