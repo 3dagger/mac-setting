@@ -59,8 +59,13 @@ else
         rm "$HOME/$f"
       else
         mkdir -p "$HOME/$(dirname "$f")"
-        cp "config/$f" "$HOME/$f.tmp"
-        mv "$HOME/$f.tmp" "$HOME/$f"
+        if [ -L "$HOME/$f" ]; then
+          # 심볼릭 링크는 그대로 두고 가리키는 파일의 내용을 바꿉니다 — 링크를 일반 파일로 바꾸면 그 링크를 관리하던 쪽이 끊깁니다.
+          cp "config/$f" "$HOME/$f"
+        else
+          cp "config/$f" "$HOME/$f.tmp"
+          mv "$HOME/$f.tmp" "$HOME/$f"
+        fi
         # ssh 는 권한이 넓으면 읽지 않습니다.
         case "$f" in .ssh/*) chmod 600 "$HOME/$f" ;; esac
       fi
