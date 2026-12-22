@@ -94,7 +94,8 @@ same_tree() { diff -r "$1" "$2" > /dev/null; }
 mode() { [ "$(stat -f %Lp "$2")" = "$1" ]; }
 called() { grep -q "^$1 " "$calls"; }
 # 지금 홈·config 를 복사해 두고, 나중에 same_tree 로 그대로인지 봅니다.
-keep() { rm -rf "$tmp/kept-$1" && cp -R "$2" "$tmp/kept-$1"; }
+# 심볼릭 링크는 가리키는 내용을 복사합니다(-L). 링크째 복사하면 링크를 통해 바뀐 내용을 놓칩니다.
+keep() { rm -rf "$tmp/kept-$1" && cp -RL "$2" "$tmp/kept-$1"; }
 
 echo "config/ 가 비어 있을 때"
 run import.sh
@@ -198,6 +199,43 @@ echo "api_key = abc" >> "$dotfiles/zshrc"
 run export.sh
 check "키처럼 보이는 줄을 경고합니다" prints "⚠"
 check "어느 줄인지 보여 줍니다" prints "config/.zshrc:"
+
+echo "git 이 저장소를 읽지 못할 때"
+echo "zsh v4" > "$work/config/.zshrc"
+keep config "$work/config"
+keep home "$home"
+mv "$work/.git" "$work/.git-off"
+run export.sh
+check ".git 이 없으면 export 는 멈춥니다" exits 1
+check "이유를 알립니다" prints "git 이 이 저장소를 읽지 못해 멈춥니다"
+check "넣으라는 틀린 안내를 하지 않습니다" not prints "./import.sh"
+check "멈춘 export 는 config/ 를 그대로 둡니다" same_tree "$work/config" "$tmp/kept-config"
+run import.sh
+check ".git 이 없으면 import 는 멈춥니다" exits 1
+check "이유를 알립니다" prints "git 이 이 저장소를 읽지 못해 멈춥니다"
+check "멈춘 import 는 홈을 그대로 둡니다" same_tree "$home" "$tmp/kept-home"
+run import.sh --dry-run
+check "미리 보기는 .git 이 없어도 됩니다" exits 0
+check "미리 보기에 차이가 나옵니다" prints "~ .zshrc"
+mv "$work/.git-off" "$work/.git"
+echo "git 이 읽을 수 없는 줄" > "$home/.gitconfig"
+keep home "$home"
+run import.sh
+check "git 설정을 읽을 수 없으면 import 는 멈춥니다" exits 1
+check "git 이 한 말을 그대로 보여 줍니다" prints "bad config line"
+check "멈춘 import 는 홈을 그대로 둡니다" same_tree "$home" "$tmp/kept-home"
+run export.sh
+check "git 설정을 읽을 수 없으면 export 는 멈춥니다" exits 1
+check "멈춘 export 는 config/ 를 그대로 둡니다" same_tree "$work/config" "$tmp/kept-config"
+rm "$home/.gitconfig"
+# 넣는 설정이 git 을 못 쓰게 만들어도, 넣은 것은 끝까지 넣고 맞춘 표시를 남깁니다.
+echo "git 이 읽을 수 없는 줄" > "$work/config/.gitconfig"
+rm -f "$work/.git/mac-setting-sync"
+run import.sh
+check "읽을 수 없는 git 설정을 넣는 import 도 끝납니다" exits 0
+check "끝까지 넣습니다" same "$home/.gitconfig" "$work/config/.gitconfig"
+check "맞춘 표시를 남깁니다" test -s "$work/.git/mac-setting-sync"
+check "완료를 알립니다" prints "완료."
 
 echo "macos.sh"
 : > "$calls"

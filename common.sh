@@ -12,8 +12,17 @@ manifest() {
 }
 
 # 이 기기와 마지막으로 맞춘(import·export) config/ 의 지문을 .git 안에 둡니다. 기기마다 따로이고 커밋되지 않습니다.
-sync_mark() {
-  echo "$(git rev-parse --git-dir)/mac-setting-sync"
+# 둘 곳을 SYNC_MARK 에 정합니다. git 이 저장소를 읽지 못하면(.git 없이 받은 폴더, 읽을 수 없는 ~/.gitconfig) 둘 곳이 없으니,
+# 무엇이든 바꾸기 전에 불러 여기서 멈춥니다. 한 번만 부릅니다 — import 가 ~/.gitconfig 를 바꾼 뒤에는 git 이 실패할 수 있습니다.
+find_sync_mark() {
+  local dir
+  if ! dir=$(git rev-parse --absolute-git-dir 2>&1); then
+    echo "git 이 이 저장소를 읽지 못해 멈춥니다. 아무것도 바꾸지 않았습니다." >&2
+    echo "  $dir" >&2
+    echo "git clone 으로 받은 폴더인지, git 설정이 올바른지(git config --global --list) 확인하세요." >&2
+    return 1
+  fi
+  SYNC_MARK="$dir/mac-setting-sync"
 }
 
 config_files() {
@@ -26,7 +35,7 @@ config_digest() {
 }
 
 mark_synced() {
-  config_digest > "$(sync_mark)"
+  config_digest > "$SYNC_MARK"
 }
 
 # 공개 저장소에 올리면 안 되는 흔적을 찾습니다. 맞는 줄을 출력하고, 있으면 0 을 돌려줍니다.

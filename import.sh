@@ -21,6 +21,9 @@ case "$#:${1:-}" in
     ;;
 esac
 
+# 미리 보기는 아무것도 남기지 않으므로 git 이 저장소를 읽지 못해도 됩니다.
+$dry_run || find_sync_mark
+
 if [ -z "$(config_files)" ]; then
   echo "config/ 가 비어 있습니다. 먼저 설정이 있는 Mac 에서 ./export.sh 로 채워 올리세요." >&2
   exit 1
