@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# 임시 폴더에서 export.sh·import.sh·macos.sh 를 돌려 동작을 확인합니다.
+# 실제 홈 폴더와 이 저장소의 config/·Brewfile 은 건드리지 않습니다: 스크립트를 임시 폴더에 복사해 돌리고,
+# HOME 은 임시 홈으로, brew·defaults·killall 은 기록만 하는 가짜로 바꿉니다.
+# 사용: ./test.sh
+set -euo pipefail
+repo=$(cd "$(dirname "$0")" && pwd)
+
+if [ "$(uname -s)" != Darwin ]; then
+  echo "macOS 에서만 돕니다: $(uname -s)" >&2
+  exit 1
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+work="$tmp/work"       # 저장소 대역
+home="$tmp/home"       # 홈 폴더 대역
+dotfiles="$tmp/dotfiles" # 다른 도구가 관리하는 파일(홈에서는 심볼릭 링크로 가리킵니다)
+stubs="$tmp/stubs"
+calls="$tmp/calls"
+
+mkdir -p "$work" "$home" "$dotfiles" "$stubs"
+cp "$repo/common.sh" "$repo/export.sh" "$repo/import.sh" "$repo/macos.sh" "$work/"
+git -C "$work" init -q
+cat > "$work/files.txt" <<'MANIFEST'
+# 테스트용 목록입니다.
+.zshrc
+.gitconfig
+.ssh/config
+.config/app
+.missing
+MANIFEST
+
+cat > "$stubs/brew" <<'STUB'
+#!/usr/bin/env bash
+echo "brew $*" >> "$CALLS"
+case "${1:-} ${2:-}" in
+  "bundle dump")
+    for arg in "$@"; do
+      case "$arg" in --file=*) echo 'brew "git"' > "${arg#--file=}" ;; esac
+    done
+    ;;
+  "bundle check") echo "The Brewfile's dependencies are satisfied." ;;
+esac
+STUB
+for name in defaults killall; do
+  printf '#!/usr/bin/env bash\necho "%s $*" >> "$CALLS"\n' "$name" > "$stubs/$name"
+done
+chmod +x "$stubs"/*
+: > "$calls"
+# 가짜가 진짜보다 먼저 잡히지 않으면 이 Mac 의 설정이 바뀔 수 있으니 돌리지 않습니다.
+for name in brew defaults killall; do
+  if [ "$(PATH="$stubs:$PATH" command -v "$name")" != "$stubs/$name" ]; then
+    echo "가짜 $name 이 잡히지 않아 멈춥니다." >&2
+    exit 1
+  fi
+done
+
+failures=0
+status=0
+out=""
+
+# 스크립트를 임시 홈에서 돌리고, 종료 코드는 status 에 출력은 out 에 둡니다.
+run() {
+  local script=$1
+  shift
+  status=0
+  out=$(HOME="$home" PATH="$stubs:$PATH" CALLS="$calls" "$work/$script" "$@" 2>&1) || status=$?
+}
+
+# check <설명> <명령…>: 명령이 성공해야 합니다.
+check() {
+  local name=$1
+  shift
+  if "$@"; then
+    echo "  ok    $name"
+  else
+    echo "  FAIL  $name"
+    # 원인을 볼 수 있게 마지막으로 돌린 스크립트의 종료 코드와 출력을 붙입니다.
+    echo "        종료 코드 $status, 출력:"
+    sed 's/^/        | /' <<< "$out"
+    failures=$((failures + 1))
+  fi
+}
+
+exits() { [ "$status" -eq "$1" ]; }
+prints() { grep -qF -- "$1" <<< "$out"; }
+not() { ! "$@"; }
+same() { cmp -s "$1" "$2"; }
+same_tree() { diff -r "$1" "$2" > /dev/null; }
+mode() { [ "$(stat -f %Lp "$2")" = "$1" ]; }
+called() { grep -q "^$1 " "$calls"; }
+# 지금 홈·config 를 복사해 두고, 나중에 same_tree 로 그대로인지 봅니다.
+keep() { rm -rf "$tmp/kept-$1" && cp -R "$2" "$tmp/kept-$1"; }
+
+echo "config/ 가 비어 있을 때"
+run import.sh
+check "import 는 넣을 것이 없다고 알리고 멈춥니다" exits 1
+check "export 를 먼저 하라고 안내합니다" prints "./export.sh"
+
+echo "처음 내보내기"
+mkdir -p "$home/.ssh" "$home/.config/app/sub"
+echo "zsh v1" > "$dotfiles/zshrc"
+# HOME 이 임시 홈이라 git 도 이 파일을 읽습니다. 올바른 git 설정이어야 합니다.
+printf '[core]\n\teditor = vim\n' > "$dotfiles/gitconfig"
+ln -s "$dotfiles/zshrc" "$home/.zshrc"
+ln -s "$dotfiles/gitconfig" "$home/.gitconfig"
+echo "Host a" > "$home/.ssh/config"
+echo '{"a":1}' > "$home/.config/app/a.json"
+echo '{"b":1}' > "$home/.config/app/sub/b.json"
+echo "local" > "$home/.zshrc.local"
+touch "$home/.config/app/.DS_Store"
+run export.sh
+check "export 가 끝납니다" exits 0
+check "심볼릭 링크는 가리키는 내용을 담습니다" same "$work/config/.zshrc" "$dotfiles/zshrc"
+check "담긴 것은 링크가 아니라 일반 파일입니다" not test -L "$work/config/.zshrc"
+check "폴더는 하위 폴더까지 담습니다" same "$work/config/.config/app/sub/b.json" "$home/.config/app/sub/b.json"
+check "목록에 없는 파일은 담지 않습니다" not test -e "$work/config/.zshrc.local"
+check ".DS_Store 는 담지 않습니다" not test -e "$work/config/.config/app/.DS_Store"
+check "없는 파일은 건너뛰고 알립니다" prints "없음(건너뜀): .missing"
+check "Brewfile 을 뽑습니다" test -s "$work/Brewfile"
+check "경고할 것이 없으면 경고하지 않습니다" not prints "⚠"
+run import.sh --dry-run
+check "내보낸 직후에는 넣을 차이가 없습니다" prints "차이 없음"
+
+echo "다른 기기의 변경을 받은 상태"
+echo "zsh v2" > "$work/config/.zshrc"
+echo "Host b" > "$work/config/.ssh/config"
+echo '{"new":1}' > "$work/config/.config/app/new.json"
+rm "$work/config/.gitconfig"
+chmod 644 "$home/.ssh/config"
+keep config "$work/config"
+keep home "$home"
+run export.sh
+check "넣기 전에는 export 가 멈춥니다" exits 1
+check "멈춘 export 는 config/ 를 그대로 둡니다" same_tree "$work/config" "$tmp/kept-config"
+
+echo "잘못 쓴 인자"
+run import.sh --dryrun
+check "import --dryrun 은 멈춥니다" exits 2
+check "멈춘 import 는 홈을 그대로 둡니다" same_tree "$home" "$tmp/kept-home"
+run import.sh --dry-run extra
+check "import --dry-run extra 는 멈춥니다" exits 2
+run import.sh extra
+check "import extra 는 멈춥니다" exits 2
+check "여전히 홈은 그대로입니다" same_tree "$home" "$tmp/kept-home"
+run export.sh --dry-run
+check "export --dry-run 은 멈춥니다" exits 2
+check "사용법을 알립니다" prints "사용: ./export.sh"
+check "멈춘 export 는 config/ 를 그대로 둡니다" same_tree "$work/config" "$tmp/kept-config"
+
+echo "미리 보기"
+run import.sh --dry-run
+check "import --dry-run 이 끝납니다" exits 0
+check "바뀌는 파일을 보여 줍니다" prints "~ .zshrc"
+check "새로 넣는 파일을 보여 줍니다" prints "+ .config/app/new.json"
+check "지우는 파일을 보여 줍니다" prints "- .gitconfig"
+check "같은 파일은 보여 주지 않습니다" not prints ".config/app/a.json"
+check "미리 보기는 홈을 그대로 둡니다" same_tree "$home" "$tmp/kept-home"
+check "미리 보기는 백업을 만들지 않습니다" not test -e "$work/backup"
+run export.sh
+check "미리 보기 뒤에도 export 는 멈춥니다" exits 1
+
+echo "넣기"
+run import.sh
+check "import 가 끝납니다" exits 0
+check "바뀐 파일을 넣습니다" same "$home/.zshrc" "$work/config/.zshrc"
+check "심볼릭 링크는 링크로 남습니다" test -L "$home/.zshrc"
+check "링크가 가리키는 파일의 내용이 바뀝니다" same "$dotfiles/zshrc" "$work/config/.zshrc"
+check "새 파일을 넣습니다" same "$home/.config/app/new.json" "$work/config/.config/app/new.json"
+check "저장소에 없는 파일은 홈에서 지웁니다" not test -L "$home/.gitconfig"
+check "지울 때 링크가 가리키던 파일은 남깁니다" test -f "$dotfiles/gitconfig"
+check "ssh 설정은 권한을 600 으로 둡니다" mode 600 "$home/.ssh/config"
+check "목록에 없는 파일은 건드리지 않습니다" same "$home/.zshrc.local" "$tmp/kept-home/.zshrc.local"
+check "임시 파일을 남기지 않습니다" not test -e "$home/.ssh/config.tmp"
+backup=$(find "$work/backup" -mindepth 1 -maxdepth 1 -type d 2> /dev/null | head -1 || true)
+check "덮인 파일을 백업합니다" grep -qx "zsh v1" "$backup/.zshrc"
+check "지운 파일을 백업합니다" same "$backup/.gitconfig" "$dotfiles/gitconfig"
+check "바뀌지 않은 파일은 백업하지 않습니다" not test -e "$backup/.config/app/a.json"
+run import.sh
+check "다시 넣으면 차이가 없습니다" prints "차이 없음"
+
+echo "넣은 뒤 내보내기"
+run export.sh
+check "넣은 뒤에는 export 가 됩니다" exits 0
+check "왕복해도 config/ 가 그대로입니다" same_tree "$work/config" "$tmp/kept-config"
+echo "zsh v3" > "$dotfiles/zshrc"
+rm "$home/.config/app/a.json"
+run export.sh
+check "홈에서 바꾼 내용을 담습니다" grep -qx "zsh v3" "$work/config/.zshrc"
+check "홈에서 지운 파일은 config/ 에서도 빠집니다" not test -e "$work/config/.config/app/a.json"
+
+echo "올리면 안 되는 흔적"
+echo "api_key = abc" >> "$dotfiles/zshrc"
+run export.sh
+check "키처럼 보이는 줄을 경고합니다" prints "⚠"
+check "어느 줄인지 보여 줍니다" prints "config/.zshrc:"
+
+echo "macos.sh"
+: > "$calls"
+run macos.sh --dry-run
+check "--dry-run 이 끝납니다" exits 0
+check "적용할 명령을 보여 줍니다" prints "defaults write NSGlobalDomain KeyRepeat"
+check "--dry-run 은 defaults 를 부르지 않습니다" not called defaults
+check "--dry-run 은 Dock·Finder 를 다시 띄우지 않습니다" not called killall
+check "--dry-run 은 폴더를 만들지 않습니다" not test -e "$home/Screenshots"
+run macos.sh --dryrun
+check "--dryrun 은 멈춥니다" exits 2
+run macos.sh --dry-run extra
+check "--dry-run extra 는 멈춥니다" exits 2
+check "멈춘 macos.sh 는 아무것도 적용하지 않습니다" not test -s "$calls"
+
+echo
+if [ "$failures" -gt 0 ]; then
+  echo "실패 $failures 건"
+  exit 1
+fi
+echo "모두 통과"
