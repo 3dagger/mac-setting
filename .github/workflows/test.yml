@@ -1,0 +1,20 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # 스크립트가 macOS 에서만 돕니다(require_macos)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # 임시 홈 폴더에서 export → import 를 왕복하고, 잘못 쓴 인자·심볼릭 링크·macos.sh --dry-run 을 확인합니다
+      - name: 스크립트 동작 확인
+        run: ./test.sh
