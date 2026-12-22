@@ -13,9 +13,11 @@ if [ $# -gt 0 ]; then
   exit 2
 fi
 
+find_sync_mark
+
 # 이 기기에 아직 넣지 않은 변경(다른 기기에서 받은 것)이 config/ 에 있으면, 내보내기가 그것을 되돌립니다.
 # config/ 가 비어 있으면(처음 만드는 저장소) 되돌릴 것이 없으니 그냥 내보냅니다.
-if [ -n "$(config_files)" ] && [ "$(cat "$(sync_mark)" 2> /dev/null)" != "$(config_digest)" ]; then
+if [ -n "$(config_files)" ] && [ "$(cat "$SYNC_MARK" 2> /dev/null)" != "$(config_digest)" ]; then
   echo "config/ 가 이 기기에서 마지막으로 맞춘 뒤 바뀌었습니다(다른 기기의 변경을 받았거나 이 기기에서 처음 씁니다)." >&2
   echo "./import.sh --dry-run 으로 차이를 보고 ./import.sh 로 넣은 뒤 내보내세요." >&2
   exit 1
