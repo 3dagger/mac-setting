@@ -44,7 +44,10 @@ case "${1:-} ${2:-}" in
 esac
 STUB
 for name in defaults killall; do
-  printf '#!/usr/bin/env bash\necho "%s $*" >> "$CALLS"\n' "$name" > "$stubs/$name"
+  cat > "$stubs/$name" <<'STUB'
+#!/usr/bin/env bash
+echo "$(basename "$0") $*" >> "$CALLS"
+STUB
 done
 chmod +x "$stubs"/*
 : > "$calls"
@@ -78,7 +81,7 @@ check() {
     echo "  FAIL  $name"
     # 원인을 볼 수 있게 마지막으로 돌린 스크립트의 종료 코드와 출력을 붙입니다.
     echo "        종료 코드 $status, 출력:"
-    sed 's/^/        | /' <<< "$out"
+    while IFS= read -r line; do echo "        | $line"; done <<< "$out"
     failures=$((failures + 1))
   fi
 }
