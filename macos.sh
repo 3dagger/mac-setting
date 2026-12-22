@@ -6,8 +6,17 @@
 # 지금 값 보기: defaults read <도메인> <키>   예) defaults read NSGlobalDomain KeyRepeat
 set -euo pipefail
 
+# 옵션을 잘못 쓰면(--dryrun 등) 실제로 적용해 버리지 않고 멈춥니다.
 dry_run=false
-[ "${1:-}" = --dry-run ] && dry_run=true
+case "$#:${1:-}" in
+  0:) ;;
+  1:--dry-run) dry_run=true ;;
+  *)
+    echo "알 수 없는 인자입니다: $*" >&2
+    echo "사용: ./macos.sh [--dry-run]" >&2
+    exit 2
+    ;;
+esac
 
 run() {
   echo "  $*"

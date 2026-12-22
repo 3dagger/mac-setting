@@ -9,10 +9,17 @@ cd "$(dirname "$0")"
 source ./common.sh
 require_macos
 
+# 옵션을 잘못 쓰면(--dryrun 등) 실제로 넣어 버리지 않고 멈춥니다.
 dry_run=false
-if [ "${1:-}" = --dry-run ]; then
-  dry_run=true
-fi
+case "$#:${1:-}" in
+  0:) ;;
+  1:--dry-run) dry_run=true ;;
+  *)
+    echo "알 수 없는 인자입니다: $*" >&2
+    echo "사용: ./import.sh [--dry-run]" >&2
+    exit 2
+    ;;
+esac
 
 if [ -z "$(config_files)" ]; then
   echo "config/ 가 비어 있습니다. 먼저 설정이 있는 Mac 에서 ./export.sh 로 채워 올리세요." >&2

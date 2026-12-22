@@ -6,6 +6,13 @@ cd "$(dirname "$0")"
 source ./common.sh
 require_macos
 
+# 옵션이 없습니다. --dry-run 등을 붙이면 무시하고 내보내 버리지 않고 멈춥니다.
+if [ $# -gt 0 ]; then
+  echo "알 수 없는 인자입니다: $*" >&2
+  echo "사용: ./export.sh   (옵션이 없습니다. 내보낸 결과는 git diff 로 봅니다)" >&2
+  exit 2
+fi
+
 # 이 기기에 아직 넣지 않은 변경(다른 기기에서 받은 것)이 config/ 에 있으면, 내보내기가 그것을 되돌립니다.
 # config/ 가 비어 있으면(처음 만드는 저장소) 되돌릴 것이 없으니 그냥 내보냅니다.
 if [ -n "$(config_files)" ] && [ "$(cat "$(sync_mark)" 2> /dev/null)" != "$(config_digest)" ]; then
