@@ -54,4 +54,11 @@ if found=$(scan_secrets); then
   echo "$found" | sed 's/^/  /'
 fi
 
+if found=$(scan_private_words); then
+  echo
+  echo "⚠ 이 기기의 금지어($PRIVATE_WORDS)가 든 줄입니다. 공개 저장소에 올리지 마세요:"
+  # shellcheck disable=SC2001 # 위와 같습니다
+  echo "$found" | sed 's/^/  /'
+fi
+
 echo "완료. git status·git diff 로 바뀐 것을 확인한 뒤 커밋하세요."
