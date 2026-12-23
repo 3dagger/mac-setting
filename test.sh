@@ -37,7 +37,13 @@ echo "brew $*" >> "$CALLS"
 case "${1:-} ${2:-}" in
   "bundle dump")
     for arg in "$@"; do
-      case "$arg" in --file=*) echo 'brew "git"' > "${arg#--file=}" ;; esac
+      case "$arg" in
+        --file=*)
+          echo 'brew "git"' > "${arg#--file=}"
+          # 테스트가 Brewfile 에 줄을 더 넣고 싶을 때, 그 줄을 담은 파일을 BREW_EXTRA 로 알려 줍니다.
+          [ ! -f "${BREW_EXTRA:-}" ] || cat "$BREW_EXTRA" >> "${arg#--file=}"
+          ;;
+      esac
     done
     ;;
   "bundle check") echo "The Brewfile's dependencies are satisfied." ;;
@@ -199,6 +205,30 @@ echo "api_key = abc" >> "$dotfiles/zshrc"
 run export.sh
 check "키처럼 보이는 줄을 경고합니다" prints "⚠"
 check "어느 줄인지 보여 줍니다" prints "config/.zshrc:"
+check "금지어 목록이 없으면 금지어 경고가 없습니다" not prints "금지어"
+# 이 기기에만 두는 금지어 목록입니다. 주석·빈 줄·앞뒤 공백이 섞여 있어도 됩니다.
+words="$work/.git/mac-setting-private-words"
+printf '%s\n' "# 회사 이름" "" "   " > "$words"
+run export.sh
+check "주석과 빈 줄뿐인 목록은 아무 줄도 잡지 않습니다" not prints "금지어"
+printf '%s\n' "# 회사 이름" "" "  Example Corp  " "pj.nebula" > "$words"
+echo "export WORK_HOST=git.EXAMPLE corp.test" >> "$dotfiles/zshrc"
+echo "alias pj='cd ~/src/pjXnebula'" >> "$dotfiles/zshrc"
+run export.sh
+check "금지어가 든 줄을 경고합니다" prints "금지어"
+check "대소문자가 달라도 찾습니다" prints "export WORK_HOST=git.EXAMPLE corp.test"
+check "적힌 글자 그대로만 찾습니다(. 은 아무 글자가 아닙니다)" not prints "pjXnebula"
+check "목록이 어디 있는지 알립니다" prints "$words"
+check "막지는 않습니다" exits 0
+export BREW_EXTRA="$tmp/brew-extra"
+echo 'cask "example-corp-vpn"' > "$BREW_EXTRA"
+printf '%s\n' "example-corp" > "$words"
+run export.sh
+rm "$BREW_EXTRA"
+check "Brewfile 에서도 찾습니다" prints 'Brewfile:2:cask "example-corp-vpn"'
+rm "$words"
+run export.sh
+check "목록을 지우면 금지어 경고가 없습니다" not prints "금지어"
 
 echo "git 이 저장소를 읽지 못할 때"
 echo "zsh v4" > "$work/config/.zshrc"
