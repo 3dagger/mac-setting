@@ -40,8 +40,8 @@ case "${1:-} ${2:-}" in
       case "$arg" in
         --file=*)
           echo 'brew "git"' > "${arg#--file=}"
-          # 테스트가 Brewfile 에 줄을 더 넣고 싶을 때 씁니다.
-          [ -z "${BREW_EXTRA:-}" ] || echo "$BREW_EXTRA" >> "${arg#--file=}"
+          # 테스트가 Brewfile 에 줄을 더 넣고 싶을 때, 그 줄을 담은 파일을 BREW_EXTRA 로 알려 줍니다.
+          [ ! -f "${BREW_EXTRA:-}" ] || cat "$BREW_EXTRA" >> "${arg#--file=}"
           ;;
       esac
     done
@@ -220,11 +220,11 @@ check "대소문자가 달라도 찾습니다" prints "export WORK_HOST=git.EXAM
 check "적힌 글자 그대로만 찾습니다(. 은 아무 글자가 아닙니다)" not prints "pjXnebula"
 check "목록이 어디 있는지 알립니다" prints "$words"
 check "막지는 않습니다" exits 0
-BREW_EXTRA='cask "example-corp-vpn"'
-export BREW_EXTRA
+export BREW_EXTRA="$tmp/brew-extra"
+echo 'cask "example-corp-vpn"' > "$BREW_EXTRA"
 printf '%s\n' "example-corp" > "$words"
 run export.sh
-unset BREW_EXTRA
+rm "$BREW_EXTRA"
 check "Brewfile 에서도 찾습니다" prints 'Brewfile:2:cask "example-corp-vpn"'
 rm "$words"
 run export.sh
