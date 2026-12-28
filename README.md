@@ -34,7 +34,7 @@
 
 ### macOS 시스템 설정 — `macos.sh`
 
-`~/Library/Preferences` 의 plist 는 파일로 복사하면 `cfprefsd` 캐시에 되돌아가므로 담지 않고, `defaults write` 명령을 `macos.sh` 에 모읍니다. 몇 번 돌려도 결과가 같습니다. `./macos.sh --dry-run` 으로 명령만 볼 수 있습니다.
+`~/Library/Preferences` 의 plist 는 파일로 복사하면 `cfprefsd` 캐시에 되돌아가므로 담지 않고, `defaults write` 명령을 `macos.sh` 에 모읍니다. 몇 번 돌려도 결과가 같습니다. `./macos.sh --dry-run` 은 아무것도 바꾸지 않고, 지금 값(`defaults read`)과 달라 값이 바뀔 설정만 지금 값과 함께 보여 줍니다. 모두 같으면 바뀔 설정이 없다고 알립니다.
 설정을 바꿨으면 `defaults read <도메인> <키>` 로 값을 확인해 스크립트에 한 줄 더합니다. `export.sh` 는 이 파일을 만들지 않습니다.
 
 ## 새 Mac 에서

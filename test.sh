@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 임시 폴더에서 export.sh·import.sh·macos.sh 를 돌려 동작을 확인합니다.
 # 실제 홈 폴더와 이 저장소의 config/·Brewfile 은 건드리지 않습니다: 스크립트를 임시 폴더에 복사해 돌리고,
-# HOME 은 임시 홈으로, brew·defaults·killall 은 기록만 하는 가짜로 바꿉니다.
+# HOME 은 임시 홈으로, brew·defaults·killall 은 가짜로 바꿉니다(부른 것을 기록만 하고, defaults 는 값을 임시 파일에 둡니다).
 # 사용: ./test.sh
 set -euo pipefail
 repo=$(cd "$(dirname "$0")" && pwd)
@@ -49,14 +49,43 @@ case "${1:-} ${2:-}" in
   "bundle check") echo "The Brewfile's dependencies are satisfied." ;;
 esac
 STUB
-for name in defaults killall; do
-  cat > "$stubs/$name" <<'STUB'
+cat > "$stubs/killall" <<'STUB'
 #!/usr/bin/env bash
-echo "$(basename "$0") $*" >> "$CALLS"
+echo "killall $*" >> "$CALLS"
 STUB
-done
+# 가짜 defaults 는 값을 DEFAULTS_NOW 파일("도메인 키 값" 한 줄씩)에 둡니다.
+# 진짜처럼 read 는 없는 키에 실패하고, bool 은 1·0 으로 보여 줍니다.
+cat > "$stubs/defaults" <<'STUB'
+#!/usr/bin/env bash
+echo "defaults $*" >> "$CALLS"
+case "${1:-}" in
+  read)
+    while read -r domain key value; do
+      if [ "$domain $key" = "$2 $3" ]; then
+        echo "$value"
+        exit 0
+      fi
+    done < "$DEFAULTS_NOW"
+    exit 1
+    ;;
+  write)
+    new=$5
+    case "$4:$5" in
+      -bool:true) new=1 ;;
+      -bool:false) new=0 ;;
+    esac
+    while read -r domain key value; do
+      [ "$domain $key" = "$2 $3" ] || echo "$domain $key $value"
+    done < "$DEFAULTS_NOW" > "$DEFAULTS_NOW.new"
+    echo "$2 $3 $new" >> "$DEFAULTS_NOW.new"
+    mv "$DEFAULTS_NOW.new" "$DEFAULTS_NOW"
+    ;;
+esac
+STUB
 chmod +x "$stubs"/*
 : > "$calls"
+defaults_now="$tmp/defaults-now"
+: > "$defaults_now"
 # 가짜가 진짜보다 먼저 잡히지 않으면 이 Mac 의 설정이 바뀔 수 있으니 돌리지 않습니다.
 for name in brew defaults killall; do
   if [ "$(PATH="$stubs:$PATH" command -v "$name")" != "$stubs/$name" ]; then
@@ -74,7 +103,7 @@ run() {
   local script=$1
   shift
   status=0
-  out=$(HOME="$home" PATH="$stubs:$PATH" CALLS="$calls" "$work/$script" "$@" 2>&1) || status=$?
+  out=$(HOME="$home" PATH="$stubs:$PATH" CALLS="$calls" DEFAULTS_NOW="$defaults_now" "$work/$script" "$@" 2>&1) || status=$?
 }
 
 # check <설명> <명령…>: 명령이 성공해야 합니다.
@@ -94,11 +123,13 @@ check() {
 
 exits() { [ "$status" -eq "$1" ]; }
 prints() { grep -qF -- "$1" <<< "$out"; }
+prints_line() { grep -qxF -- "$1" <<< "$out"; }
 not() { ! "$@"; }
 same() { cmp -s "$1" "$2"; }
 same_tree() { diff -r "$1" "$2" > /dev/null; }
 mode() { [ "$(stat -f %Lp "$2")" = "$1" ]; }
 called() { grep -q "^$1 " "$calls"; }
+called_times() { [ "$(grep -c "^$2 " "$calls")" -eq "$1" ]; }
 # 지금 홈·config 를 복사해 두고, 나중에 same_tree 로 그대로인지 봅니다.
 # 심볼릭 링크는 가리키는 내용을 복사합니다(-L). 링크째 복사하면 링크를 통해 바뀐 내용을 놓칩니다.
 keep() { rm -rf "$tmp/kept-$1" && cp -RL "$2" "$tmp/kept-$1"; }
@@ -268,13 +299,54 @@ check "맞춘 표시를 남깁니다" test -s "$work/.git/mac-setting-sync"
 check "완료를 알립니다" prints "완료."
 
 echo "macos.sh"
+settings=$(grep -c '^set_default ' "$work/macos.sh" || true)
 : > "$calls"
 run macos.sh --dry-run
 check "--dry-run 이 끝납니다" exits 0
-check "적용할 명령을 보여 줍니다" prints "defaults write NSGlobalDomain KeyRepeat"
-check "--dry-run 은 defaults 를 부르지 않습니다" not called defaults
+check "값이 없는 설정은 적용할 명령을 지금 값 없음과 함께 보여 줍니다" prints "defaults write NSGlobalDomain KeyRepeat -int 2   (지금: 없음)"
+check "바뀔 항목 수를 알립니다(설정 전부와 폴더 하나)" prints "바뀔 항목 $((settings + 1))개 · 이미 같은 설정 0개"
+check "--dry-run 은 지금 값을 읽습니다" called "defaults read"
+check "--dry-run 은 값을 쓰지 않습니다" not called "defaults write"
 check "--dry-run 은 Dock·Finder 를 다시 띄우지 않습니다" not called killall
 check "--dry-run 은 폴더를 만들지 않습니다" not test -e "$home/Screenshots"
+
+cat > "$defaults_now" <<'NOW'
+NSGlobalDomain KeyRepeat 2
+NSGlobalDomain InitialKeyRepeat 25
+NSGlobalDomain ApplePressAndHoldEnabled 0
+com.apple.AppleMultitouchTrackpad Clicking 0
+com.apple.dock autohide 1
+com.apple.dock show-recents 0
+NOW
+: > "$calls"
+run macos.sh --dry-run
+check "값이 다른 설정은 지금 값과 함께 보여 줍니다" prints "defaults write NSGlobalDomain InitialKeyRepeat -int 15   (지금: 25)"
+check "bool 은 1·0 으로 읽은 값과 비교합니다" prints "defaults write com.apple.AppleMultitouchTrackpad Clicking -bool true   (지금: 0)"
+check "이미 같은 숫자 설정은 보여 주지 않습니다" not prints "NSGlobalDomain KeyRepeat"
+check "이미 같은 bool 설정은 보여 주지 않습니다" not prints "ApplePressAndHoldEnabled"
+check "바뀔 것이 있는 구획은 제목을 보여 줍니다" prints_line "키보드"
+check "바뀔 것이 없는 구획은 제목도 보여 주지 않습니다" not prints_line "Dock"
+check "같은 설정 수를 알립니다" prints "바뀔 항목 $((settings + 1 - 4))개 · 이미 같은 설정 4개"
+check "값이 일부 같아도 --dry-run 은 값을 쓰지 않습니다" not called "defaults write"
+
+: > "$calls"
+run macos.sh
+check "적용이 끝납니다" exits 0
+check "적용은 이미 같은 값도 빼지 않고 모두 씁니다" called_times "$settings" "defaults write"
+check "적용은 지금 값을 읽지 않습니다" not called "defaults read"
+check "적용은 Dock·Finder 를 다시 띄웁니다" called killall
+check "적용은 스크린샷 폴더를 만듭니다" test -d "$home/Screenshots"
+check "로그아웃 안내를 보여 줍니다" prints "로그아웃"
+
+: > "$calls"
+run macos.sh --dry-run
+check "적용한 뒤의 --dry-run 이 끝납니다" exits 0
+check "적용한 뒤에는 바뀔 설정이 없다고 알립니다" prints "바뀔 설정이 없습니다(이미 같은 설정 ${settings}개)"
+check "바뀔 설정이 없으면 명령을 보여 주지 않습니다" not prints "defaults write"
+check "바뀔 설정이 없으면 Dock·Finder 를 다시 띄운다고 하지 않습니다" not prints "killall"
+check "바뀔 설정이 없는 --dry-run 도 값을 쓰지 않습니다" not called "defaults write"
+
+: > "$calls"
 run macos.sh --dryrun
 check "--dryrun 은 멈춥니다" exits 2
 run macos.sh --dry-run extra
