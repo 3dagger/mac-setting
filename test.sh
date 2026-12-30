@@ -36,6 +36,8 @@ cat > "$stubs/brew" <<'STUB'
 echo "brew $*" >> "$CALLS"
 case "${1:-} ${2:-}" in
   "bundle dump")
+    # 테스트가 brew 의 실패를 보고 싶을 때 BREW_FAIL 을 채웁니다.
+    [ -z "${BREW_FAIL:-}" ] || exit 1
     for arg in "$@"; do
       case "$arg" in
         --file=*)
@@ -239,6 +241,25 @@ rm "$home/.config/app/a.json"
 run export.sh
 check "홈에서 바꾼 내용을 담습니다" grep -qx "zsh v3" "$work/config/.zshrc"
 check "홈에서 지운 파일은 config/ 에서도 빠집니다" not test -e "$work/config/.config/app/a.json"
+
+echo "내보내다 실패할 때"
+echo "zsh v3.1" > "$dotfiles/zshrc"
+chmod 000 "$home/.config/app/sub/b.json"
+keep config "$work/config"
+run export.sh
+check "읽을 수 없는 파일이 있으면 export 는 멈춥니다" exits 1
+check "어느 설정인지 알립니다" prints "내보내지 못해 멈춥니다: .config/app"
+check "멈춘 export 는 config/ 를 그대로 둡니다" same_tree "$work/config" "$tmp/kept-config"
+check "담다 만 것을 남기지 않습니다" not test -e "$work/.git/mac-setting-export"
+chmod 600 "$home/.config/app/sub/b.json"
+export BREW_FAIL=1
+run export.sh
+unset BREW_FAIL
+check "brew 가 실패해도 export 는 멈춥니다" exits 1
+check "이때도 config/ 를 그대로 둡니다" same_tree "$work/config" "$tmp/kept-config"
+run export.sh
+check "원인을 없애면 import 없이 바로 export 가 됩니다" exits 0
+check "그때 바뀐 내용을 담습니다" grep -qx "zsh v3.1" "$work/config/.zshrc"
 
 echo "올리면 안 되는 흔적"
 echo "api_key = abc" >> "$dotfiles/zshrc"
