@@ -74,6 +74,8 @@ else
           cp "config/$f" "$HOME/$f"
         else
           cp "config/$f" "$HOME/$f.tmp"
+          # 이미 있는 파일은 권한을 그대로 둡니다 — 앱이나 사용자가 600 으로 둔 파일이 저장소 파일의 권한(644)으로 넓어지지 않게.
+          [ ! -e "$HOME/$f" ] || chmod "$(stat -f %Lp "$HOME/$f")" "$HOME/$f.tmp"
           mv "$HOME/$f.tmp" "$HOME/$f"
         fi
         # ssh 는 권한이 넓으면 읽지 않습니다.
