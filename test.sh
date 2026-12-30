@@ -128,6 +128,7 @@ not() { ! "$@"; }
 same() { cmp -s "$1" "$2"; }
 same_tree() { diff -r "$1" "$2" > /dev/null; }
 mode() { [ "$(stat -f %Lp "$2")" = "$1" ]; }
+same_mode() { [ "$(stat -f %Lp "$1")" = "$(stat -f %Lp "$2")" ]; }
 called() { grep -q "^$1 " "$calls"; }
 called_times() { [ "$(grep -c "^$2 " "$calls")" -eq "$1" ]; }
 # 지금 홈·config 를 복사해 두고, 나중에 same_tree 로 그대로인지 봅니다.
@@ -149,6 +150,8 @@ ln -s "$dotfiles/gitconfig" "$home/.gitconfig"
 echo "Host a" > "$home/.ssh/config"
 echo '{"a":1}' > "$home/.config/app/a.json"
 echo '{"b":1}' > "$home/.config/app/sub/b.json"
+# 앱이 자기만 읽게(600) 둔 설정 파일입니다.
+chmod 600 "$home/.config/app/sub/b.json"
 echo "local" > "$home/.zshrc.local"
 touch "$home/.config/app/.DS_Store"
 run export.sh
@@ -168,6 +171,9 @@ echo "다른 기기의 변경을 받은 상태"
 echo "zsh v2" > "$work/config/.zshrc"
 echo "Host b" > "$work/config/.ssh/config"
 echo '{"new":1}' > "$work/config/.config/app/new.json"
+# git 은 실행 권한만 기록하므로, 다른 기기에서 받은 파일은 600 이 아니라 644 로 옵니다.
+echo '{"b":2}' > "$work/config/.config/app/sub/b.json"
+chmod 644 "$work/config/.config/app/sub/b.json"
 rm "$work/config/.gitconfig"
 chmod 644 "$home/.ssh/config"
 keep config "$work/config"
@@ -212,6 +218,9 @@ check "새 파일을 넣습니다" same "$home/.config/app/new.json" "$work/conf
 check "저장소에 없는 파일은 홈에서 지웁니다" not test -L "$home/.gitconfig"
 check "지울 때 링크가 가리키던 파일은 남깁니다" test -f "$dotfiles/gitconfig"
 check "ssh 설정은 권한을 600 으로 둡니다" mode 600 "$home/.ssh/config"
+check "이미 있던 파일은 내용만 바꿉니다" same "$home/.config/app/sub/b.json" "$work/config/.config/app/sub/b.json"
+check "이미 있던 파일의 권한은 그대로 둡니다" mode 600 "$home/.config/app/sub/b.json"
+check "새로 넣는 파일은 저장소 파일의 권한을 따릅니다" same_mode "$home/.config/app/new.json" "$work/config/.config/app/new.json"
 check "목록에 없는 파일은 건드리지 않습니다" same "$home/.zshrc.local" "$tmp/kept-home/.zshrc.local"
 check "임시 파일을 남기지 않습니다" not test -e "$home/.ssh/config.tmp"
 backup=$(find "$work/backup" -mindepth 1 -maxdepth 1 -type d 2> /dev/null | head -1 || true)
