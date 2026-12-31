@@ -26,17 +26,25 @@ fi
 echo "내보내는 곳: $HOME"
 
 # 지운 설정도 반영되도록 매번 새로 담습니다. 심볼릭 링크는 가리키는 내용을 담습니다.
-rm -rf config
-mkdir -p config
+# .git 안에 다 담은 뒤 config/ 와 바꿉니다. config/ 에 바로 담으면, 읽을 수 없는 파일을 만나 멈췄을 때 일부만 남고
+# 그 상태로 import 하면 빠진 파일을 홈에서 지웁니다.
+new="$(dirname "$SYNC_MARK")/mac-setting-export"
+trap 'rm -rf "$new"' EXIT
+rm -rf "$new"
+mkdir "$new"
 while IFS= read -r path; do
   if [ ! -e "$HOME/$path" ]; then
     echo "  없음(건너뜀): $path"
     continue
   fi
-  mkdir -p "config/$(dirname "$path")"
-  cp -RL "$HOME/$path" "config/$path"
+  mkdir -p "$new/$(dirname "$path")"
+  if ! cp -RL "$HOME/$path" "$new/$path"; then
+    echo "내보내지 못해 멈춥니다: $path" >&2
+    echo "config/ 는 바꾸지 않았습니다. 위의 원인을 고친 뒤 다시 돌리세요." >&2
+    exit 1
+  fi
 done < <(manifest)
-find config -name .DS_Store -delete
+find "$new" -name .DS_Store -delete
 
 if command -v brew > /dev/null; then
   brew bundle dump --force --file=Brewfile
@@ -45,6 +53,8 @@ else
   echo "  Homebrew 가 없어 Brewfile 을 건너뜁니다."
 fi
 
+rm -rf config
+mv "$new" config
 mark_synced
 
 if found=$(scan_secrets); then
